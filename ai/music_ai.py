@@ -1,8 +1,9 @@
 """배경음 생성.
 
-Suno 키가 있으면 Suno API, 없으면 로컬 MusicGen(transformers).
-⚠️ Suno 공식 공개 API가 정해지지 않아, _suno_generate 는 '일반적인 서드파티 패턴'
-   템플릿입니다. 실제 사용하는 Suno 서비스 문서에 맞춰 엔드포인트/필드를 수정하세요.
+Suno 키가 있으면 Suno API(EvoLink), 없으면 로컬 MusicGen(transformers).
+- Suno(EvoLink): 보컬 없는(instrumental) 풀 곡(약 3~4분) 생성.
+- 로컬 MusicGen: 네이티브 길이가 ~30초 한계라 짧은 클립을 만들고, 플레이어에서
+  무한 루프(st.audio loop=True)로 배경음처럼 연속 재생한다.
 """
 import os
 import uuid
@@ -26,49 +27,55 @@ def build_music_prompt(emotion):
     return EMOTION_MUSIC_EN.get(emotion, "calm ambient background music")
 
 
-# ───────────────────── Suno 경로 (템플릿) ─────────────────────
+# ───────────────────── Suno 경로 (EvoLink) ─────────────────────
+SUNO_DEFAULT_BASE = "https://api.evolink.ai/v1"
+# 모델로 품질/길이 결정. 대안: suno-v5-beta(고품질), suno-v4-beta(최대 4분), suno-v4.5plus-beta
+SUNO_MODEL = "suno-v4.5-beta"
+
+
 def generate_music_suno(prompt, save_dir="data/music"):
-    """Suno API로 배경음 생성 → mp3 경로 반환.
-    ⚠️ 아래 엔드포인트/필드는 사용하는 Suno 서비스에 맞게 수정하세요."""
+    """EvoLink Suno API로 instrumental 배경음(약 3~4분) 생성 → mp3 경로 반환."""
     import time
 
     import requests
 
     from ai import config
 
-    base = config.SUNO_API_BASE.rstrip("/")
+    base = (config.SUNO_API_BASE or SUNO_DEFAULT_BASE).rstrip("/")
     headers = {
         "Authorization": f"Bearer {config.SUNO_API_KEY}",
         "Content-Type": "application/json",
     }
     os.makedirs(save_dir, exist_ok=True)
 
-    # 1) 생성 요청 → 작업 id (일반적 패턴)
+    # 1) 생성 요청 (instrumental=보컬 없는 배경음)
     r = requests.post(
-        f"{base}/api/generate",
-        json={"prompt": prompt, "make_instrumental": True, "wait_audio": False},
+        f"{base}/audios/generations",
+        json={"model": SUNO_MODEL, "prompt": prompt, "instrumental": True},
         headers=headers, timeout=60,
     )
     r.raise_for_status()
     body = r.json()
-    clip = body[0] if isinstance(body, list) else body
-    clip_id = clip.get("id") or clip.get("clip_id")
+    task_id = body.get("id") or body.get("task_id")
 
-    # 2) 완료까지 폴링 → audio_url
-    audio_url = clip.get("audio_url")
-    for _ in range(60):  # 최대 ~2분
-        if audio_url:
+    # 2) 완료까지 폴링 (Suno 생성 보통 20~45초)
+    audio_url = None
+    for _ in range(60):  # 최대 ~5분
+        time.sleep(5)
+        g = requests.get(f"{base}/tasks/{task_id}", headers=headers, timeout=30)
+        data = g.json()
+        status = data.get("status")
+        if status == "completed":
+            audio_url = data["result_data"][0]["audio_url"]
             break
-        time.sleep(2)
-        g = requests.get(f"{base}/api/get?ids={clip_id}", headers=headers, timeout=30)
-        item = g.json()
-        item = item[0] if isinstance(item, list) else item
-        audio_url = item.get("audio_url")
+        if status == "failed":
+            raise RuntimeError(f"Suno 생성 실패: {data.get('error')}")
+
     if not audio_url:
         raise RuntimeError("Suno 음악 생성 시간 초과")
 
-    # 3) 다운로드
-    audio = requests.get(audio_url, timeout=60).content
+    # 3) 다운로드 (audio_url은 72시간 후 만료 → 즉시 저장)
+    audio = requests.get(audio_url, timeout=120).content
     path = os.path.join(save_dir, f"{uuid.uuid4().hex}.mp3")
     with open(path, "wb") as f:
         f.write(audio)
@@ -77,7 +84,7 @@ def generate_music_suno(prompt, save_dir="data/music"):
 
 # ───────────────────── 로컬 경로 (MusicGen) ─────────────────────
 LOCAL_MUSIC_MODEL = "facebook/musicgen-small"
-MUSIC_TOKENS = 256  # 약 5초 (약 50토큰 = 1초, 늘리면 더 길어짐)
+MUSIC_TOKENS = 1024  # 약 20초 (약 50토큰 = 1초). MusicGen 네이티브 한계 ~30초 → 플레이어 루프로 연속 재생
 
 
 def load_musicgen(model_id=LOCAL_MUSIC_MODEL):
@@ -93,7 +100,7 @@ def load_musicgen(model_id=LOCAL_MUSIC_MODEL):
 
 
 def generate_music_local(musicgen, prompt, save_dir="data/music"):
-    """MusicGen으로 배경음 생성 → wav 경로 반환."""
+    """MusicGen으로 짧은 배경음 클립 생성 → wav 경로 반환 (루프 재생용)."""
     import torch
 
     processor, model = musicgen

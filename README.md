@@ -10,7 +10,7 @@
 |------|------------------|------------------|
 | 감정 분석·문장 | OpenAI `gpt-4o-mini` | 로컬 Ollama `exaone3.5:2.4b` |
 | 이미지 생성 | OpenAI `dall-e-3` | 로컬 `sdxl-turbo` (diffusers) |
-| 배경음 | Suno API | 로컬 `MusicGen` (transformers) |
+| 배경음 | Suno (EvoLink) · instrumental 3~4분 | 로컬 `MusicGen` · ~20초 루프 |
 
 > 사이드바에 현재 어떤 엔진이 쓰이는지 표시됩니다.
 
@@ -53,11 +53,15 @@ python test_image.py   # 로컬 이미지(SDXL-Turbo)   ※ 최초 ~7GB 다운�
 python test_music.py   # 로컬 음악(MusicGen)        ※ 최초 ~2GB 다운로드
 ```
 
-## 🎵 Suno 연동 메모 (중요)
-Suno 공식 공개 API가 확정되지 않아 [ai/music_ai.py](ai/music_ai.py) 의 `generate_music_suno`
-는 **일반적인 서드파티 패턴(생성요청 → 폴링 → 다운로드) 템플릿**입니다.
-실제 사용하는 Suno 서비스(서드파티/셀프호스팅)의 문서에 맞춰 엔드포인트와 요청/응답 필드를
-수정하세요. 키를 비워두면 자동으로 로컬 MusicGen이 사용됩니다.
+## 🎵 배경음 (Suno via EvoLink)
+- **기본(키 있으면):** EvoLink의 Suno API로 **보컬 없는 instrumental 풀 곡(약 3~4분)** 생성.
+  - 엔드포인트: `POST {SUNO_API_BASE}/audios/generations` → `GET /tasks/{id}` 폴링 (구현: [ai/music_ai.py](ai/music_ai.py))
+  - `.env` 에 `SUNO_API_KEY` 만 넣으면 됨 (base URL은 EvoLink로 기본 설정). 키 발급: https://evolink.ai/suno
+  - 모델은 `SUNO_MODEL`(기본 `suno-v4.5-beta`)에서 변경 — 대안: `suno-v5-beta`(고품질), `suno-v4-beta`(최대 4분).
+  - 생성된 `audio_url` 은 72시간 후 만료되므로 즉시 mp3로 내려받아 저장합니다.
+- **폴백(키 없으면):** 로컬 MusicGen. 네이티브 길이가 ~30초 한계라 **~20초 클립을 만들어
+  플레이어에서 무한 루프**(`st.audio(loop=True)`)로 배경음처럼 재생합니다.
+- 결과 화면은 자동재생+루프, 갤러리는 루프 재생됩니다.
 
 ## ⚙️ 하드웨어 메모 (RTX 4060 Ti 8GB 기준)
 - 키가 있으면 클라우드(OpenAI/Suno)를 쓰므로 GPU 부담이 거의 없습니다.

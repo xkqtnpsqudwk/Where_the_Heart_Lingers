@@ -103,7 +103,7 @@ if page == "감정 입력":
             st.markdown(f"**감정:** {result['emotion']}")
             st.write(result["description"])
             if music_path:
-                st.audio(music_path)
+                st.audio(music_path, loop=True, autoplay=True)  # 배경음 무한 루프
 
         save_record({
             "date": str(date.today()),
@@ -131,3 +131,5 @@ elif page == "갤러리":
                     st.image(r["image_path"], use_container_width=True)
                 st.caption(f"{r['date']} · {r['emotion']}")
                 st.markdown(f"*{r['poetic_line']}*")
+                if r.get("music_path") and os.path.exists(r["music_path"]):
+                    st.audio(r["music_path"], loop=True)
