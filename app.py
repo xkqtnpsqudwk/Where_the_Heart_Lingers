@@ -1,30 +1,33 @@
-"""마음이 머무는 풍경 — AI 감정 시각화 웹 전시 (Streamlit 메인, 로컬 모델 버전).
+"""마음이 머무는 풍경 — AI 감정 시각화 웹 전시 (Streamlit).
 
-- 텍스트: Ollama (로컬 LLM)
-- 이미지: Stable Diffusion (로컬, diffusers)
-- 음악: 감정별 무료 배경음 (assets/music)
+제공자 자동 선택 (API 우선, 없으면 로컬):
+- 감정분석/이미지: OpenAI 키 있으면 OpenAI, 없으면 로컬(EXAONE + SDXL-Turbo)
+- 배경음: Suno 키 있으면 Suno, 없으면 로컬(MusicGen)
 """
 import os
 from datetime import date
 
 import streamlit as st
 
+from ai import config, image_ai, music_ai
 from ai.text_ai import analyze_emotion
-from ai.image_ai import load_pipeline, generate_image
-from ai.music_ai import get_music_for_emotion
 from core.storage import load_records, save_record
 
 st.set_page_config(page_title="마음이 머무는 풍경", page_icon="🌌", layout="wide")
 
 
-@st.cache_resource(show_spinner="이미지 생성 모델을 불러오는 중... (최초 1회, 다운로드 포함 수 분)")
+# 로컬 모델은 무거우니 필요할 때 1회만 로드하고 캐시
+@st.cache_resource(show_spinner="이미지 모델 로딩 중... (최초 1회)")
 def get_pipeline():
-    """SD 파이프라인을 앱 전체에서 1회만 로드 (이후 재사용)."""
-    return load_pipeline()
+    return image_ai.load_local_pipeline()
+
+
+@st.cache_resource(show_spinner="음악 모델 로딩 중... (최초 1회)")
+def get_musicgen():
+    return music_ai.load_musicgen()
 
 
 def apply_background(color="#0e1117"):
-    """감정 색으로 배경을 부드럽게 전환 (시각 효과)."""
     st.markdown(
         f"""
         <style>
@@ -38,13 +41,32 @@ def apply_background(color="#0e1117"):
     )
 
 
+def make_image(image_prompt):
+    if config.has_openai():
+        return image_ai.generate_image_openai(image_prompt)
+    return image_ai.generate_image_local(get_pipeline(), image_prompt)
+
+
+def make_music(emotion):
+    prompt = music_ai.build_music_prompt(emotion)
+    if config.has_suno():
+        return music_ai.generate_music_suno(prompt)
+    return music_ai.generate_music_local(get_musicgen(), prompt)
+
+
+# ───────────────────────── 사이드바 ─────────────────────────
 page = st.sidebar.radio("메뉴", ["감정 입력", "갤러리"])
+with st.sidebar:
+    st.markdown("---")
+    st.caption("⚙️ 엔진 상태")
+    st.caption(f"🧠 텍스트 · 🎨 이미지 : {'OpenAI' if config.has_openai() else '로컬 (EXAONE·SDXL)'}")
+    st.caption(f"🎵 배경음 : {'Suno' if config.has_suno() else '로컬 (MusicGen)'}")
 
 # ───────────────────────── 감정 입력 ─────────────────────────
 if page == "감정 입력":
     apply_background()
     st.title("🌌 마음이 머무는 풍경")
-    st.caption("오늘의 감정을 입력하면 AI가 풍경으로 바꿔드려요. (전부 로컬 실행)")
+    st.caption("오늘의 감정을 입력하면 AI가 풍경으로 바꿔드려요.")
 
     with st.form("emotion_form"):
         mood = st.text_input("오늘의 기분 / 상태", placeholder="예: 차분하지만 조금 외로운")
@@ -55,26 +77,24 @@ if page == "감정 입력":
 
     if submitted:
         try:
-            with st.spinner("AI가 감정을 분석하고 있어요... (Ollama)"):
+            with st.spinner("AI가 감정을 분석하고 있어요..."):
                 result = analyze_emotion(mood, sentence, color, keywords)
-            pipe = get_pipeline()
-            with st.spinner("감정에 어울리는 풍경을 그리고 있어요... (Stable Diffusion)"):
-                image_path = generate_image(pipe, result["image_prompt"])
+            with st.spinner("감정에 어울리는 풍경을 그리고 있어요..."):
+                image_path = make_image(result["image_prompt"])
         except Exception as e:
-            st.error(
-                "생성 중 문제가 발생했어요.\n\n"
-                "• Ollama가 실행 중인지\n"
-                "• 모델(qwen2.5:3b)이 받아져 있는지 (`ollama list`)\n"
-                "• GPU 메모리가 부족하진 않은지\n"
-                "확인 후 다시 시도해 주세요.\n\n"
-                f"에러: {e}"
-            )
+            st.error(f"생성 중 문제가 발생했어요. 다시 시도해 주세요.\n\n{e}")
             st.stop()
 
-        music_path = get_music_for_emotion(result["emotion"])
+        # 배경음은 실패해도 전체를 막지 않음
+        music_path = None
+        try:
+            with st.spinner("감정에 어울리는 배경음을 만들고 있어요..."):
+                music_path = make_music(result["emotion"])
+        except Exception as e:
+            st.warning(f"배경음 생성은 건너뛰었어요: {e}")
 
         # ── 결과 화면 ──
-        apply_background(result["color"])  # 생성된 감정 색으로 배경 전환
+        apply_background(result["color"])
         st.markdown(f"## *{result['poetic_line']}*")
         c1, c2 = st.columns([3, 2])
         with c1:
@@ -84,10 +104,7 @@ if page == "감정 입력":
             st.write(result["description"])
             if music_path:
                 st.audio(music_path)
-            else:
-                st.caption("🎵 assets/music 에 배경음을 추가하면 여기서 재생돼요.")
 
-        # ── 갤러리에 저장 ──
         save_record({
             "date": str(date.today()),
             "emotion": result["emotion"],

@@ -1,77 +1,74 @@
-# 🌌 마음이 머무는 풍경 (로컬 AI 버전)
+# 🌌 마음이 머무는 풍경
 
 오늘의 감정을 입력하면 AI가 **설명문 · 시적 한 줄 · 풍경 이미지 · 색상 · 배경음**으로 바꿔
-"감정 풍경"을 만들고, 날짜별 갤러리에 보관합니다. **모든 AI를 로컬에서 실행**합니다 (API 키 불필요).
+"감정 풍경"을 만들고, 날짜별 갤러리에 보관합니다.
 
-## 기술 스택 (전부 로컬)
-| 기능 | 도구 | 모델 |
-|------|------|------|
-| 감정 분석·문장 (한국어) | Ollama | `exaone3.5:2.4b` (LG, 한국어 특화) |
-| 이미지 생성 | diffusers (Stable Diffusion) | `stabilityai/sdxl-turbo` |
-| 배경음 | 로컬 파일 | 감정별 무료 mp3 (assets/music) |
+## 🔀 제공자 자동 선택 (API 우선 → 없으면 로컬 폴백)
+`.env` 의 키 유무로 자동 결정됩니다. 키가 없으면 전부 로컬에서 돌아갑니다.
 
-> 텍스트는 **2단계**로 처리합니다: ① EXAONE가 한국어 감정 분석 → ② 그 묘사를 영어 이미지
-> 프롬프트로 번역. 작은 모델에서 한국어와 영어를 분리하면 품질이 안정적입니다.
+| 기능 | 키 있으면 (기본) | 키 없으면 (폴백) |
+|------|------------------|------------------|
+| 감정 분석·문장 | OpenAI `gpt-4o-mini` | 로컬 Ollama `exaone3.5:2.4b` |
+| 이미지 생성 | OpenAI `dall-e-3` | 로컬 `sdxl-turbo` (diffusers) |
+| 배경음 | Suno API | 로컬 `MusicGen` (transformers) |
 
-## ⚙️ 하드웨어 메모 (이 PC 기준: RTX 4060 Ti 8GB)
-VRAM 8GB라 **LLM과 이미지 모델이 VRAM을 나눠 써야** 합니다. 그래서:
-- 텍스트 모델은 가벼운 2.4B (EXAONE) 사용 → ~2.5GB
-- 이미지 모델은 `enable_model_cpu_offload()`로 평소엔 RAM에 두고 생성할 때만 GPU 사용
-- 둘이 합쳐 피크 약 6GB로 8GB 안에서 공존
+> 사이드바에 현재 어떤 엔진이 쓰이는지 표시됩니다.
 
 ## 폴더 구조
 ```
-app.py            메인 (UI + 전체 흐름)
-ai/text_ai.py     감정 분석(한국어) + 영어 프롬프트 번역 — Ollama
-ai/image_ai.py    이미지 생성 — Stable Diffusion (diffusers)
-ai/music_ai.py    감정 → 배경음
+app.py            메인 (UI + 제공자 선택 + 전체 흐름)
+ai/config.py      .env 로드 + 제공자 판단(has_openai / has_suno)
+ai/text_ai.py     감정 분석 (OpenAI ↔ 로컬 EXAONE)
+ai/image_ai.py    이미지 생성 (OpenAI DALL·E ↔ 로컬 SDXL-Turbo)
+ai/music_ai.py    배경음 (Suno ↔ 로컬 MusicGen)
 core/storage.py   갤러리 저장/불러오기
-assets/music/     배경음 mp3 (직접 추가)
-data/             생성 결과 저장 (자동 생성)
+data/             생성 결과 저장 (자동)
 ```
 
-## 설치 & 실행 (Windows PowerShell)
-프로젝트 폴더에서:
-
+## ⚙️ 설치 & 실행 (Windows PowerShell)
 ```powershell
-# 0) Ollama 모델 (이미 받아져 있으면 생략)
-ollama pull exaone3.5:2.4b
-
-# 1) 가상환경 (이미 venv 폴더 있으면 생략)
+# 1) 가상환경
 python -m venv venv
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 venv\Scripts\Activate.ps1
 
-# 2) PyTorch (GPU/CUDA용) — ★ 반드시 먼저, 따로 설치 (그냥 두면 CPU판이 깔려 느림)
+# 2) PyTorch (GPU/CUDA용) — ★ 반드시 먼저 따로 설치
 pip install torch --index-url https://download.pytorch.org/whl/cu124
 
 # 3) 나머지 패키지
 pip install -r requirements.txt
 
-# 4) (선택) 텍스트만 먼저 확인 — 이미지 모델 없이 빠르게
-python test_text.py
+# 4) (선택) 키 입력 — .env 파일
+#    OPENAI_API_KEY=...  (없으면 로컬 EXAONE+SDXL 사용)
+#    SUNO_API_KEY=... / SUNO_API_BASE=...  (없으면 로컬 MusicGen 사용)
 
-# 5) 실행 (브라우저 자동 오픈)
+# 5) 실행
 streamlit run app.py
 ```
 
-> **첫 이미지 생성 시** `sdxl-turbo` 모델(약 7GB)을 Hugging Face에서 자동 다운로드합니다.
-> 최초 1회만이며, 이후에는 캐시에서 즉시 로드됩니다.
-
-## 속도 참고 (RTX 4060 Ti 기준)
-- 텍스트: 모델 로딩 후 1회 ~2~4초
-- 이미지: SDXL-Turbo 4스텝 + 오프로딩으로 1장 약 5~15초
-
-## VRAM 부족(OOM)이 나면
-`ai/image_ai.py` 에서 다음 중 하나:
-- `MODEL_ID = "stabilityai/sd-turbo"` 로 교체 (더 가벼움, 512px)
-- 또는 텍스트 모델을 더 작게 (`ai/text_ai.py` 의 `MODEL`)
-
-## 진짜 AI 음악 생성으로 업그레이드 (선택)
-지금은 감정별 무료 mp3를 재생합니다. 로컬에서 음악까지 생성하려면 Meta **MusicGen**
-(`audiocraft`)을 붙이면 됩니다. `ai/music_ai.py` 만 교체하면 됩니다.
+### 단독 검증 스크립트
+```powershell
+python test_text.py    # 텍스트(OpenAI 또는 로컬 EXAONE)
+python test_image.py   # 로컬 이미지(SDXL-Turbo)   ※ 최초 ~7GB 다운로드
+python test_music.py   # 로컬 음악(MusicGen)        ※ 최초 ~2GB 다운로드
 ```
 
-## 참고
-- 받아둔 `qwen2.5:3b` 도 대안 모델입니다. 안 쓰면 `ollama rm qwen2.5:3b` 로 공간 정리 가능.
-- 데이터(`data/`)와 가상환경(`venv/`)은 `.gitignore`에 포함되어 있습니다.
+## 🎵 Suno 연동 메모 (중요)
+Suno 공식 공개 API가 확정되지 않아 [ai/music_ai.py](ai/music_ai.py) 의 `generate_music_suno`
+는 **일반적인 서드파티 패턴(생성요청 → 폴링 → 다운로드) 템플릿**입니다.
+실제 사용하는 Suno 서비스(서드파티/셀프호스팅)의 문서에 맞춰 엔드포인트와 요청/응답 필드를
+수정하세요. 키를 비워두면 자동으로 로컬 MusicGen이 사용됩니다.
+
+## ⚙️ 하드웨어 메모 (RTX 4060 Ti 8GB 기준)
+- 키가 있으면 클라우드(OpenAI/Suno)를 쓰므로 GPU 부담이 거의 없습니다.
+- 전부 로컬일 땐 8GB VRAM을 LLM·SD·MusicGen이 나눠 씁니다.
+  SDXL-Turbo는 `enable_model_cpu_offload()` 로 절약하며, 텍스트→이미지→음악이
+  순차 실행되어 동시 점유를 피합니다. OOM이 나면 텍스트/이미지 모델을 더 작은 것으로
+  바꾸거나 `ai/music_ai.py` 의 `MUSIC_TOKENS` 를 줄이세요.
+
+## 비용 참고 (OpenAI 사용 시)
+- gpt-4o-mini: 1회 호출 원 단위 / dall-e-3: 1장 약 $0.04 (≈55원)
+
+## 주의
+- `.env`(API 키)는 공유/업로드 금지. (`.gitignore`에 포함)
+- 반드시 프로젝트 루트에서 `streamlit run app.py` 실행.

@@ -1,7 +1,12 @@
-# 텍스트(로컬 LLM)
+# API 우선 (키 있으면 사용)
+openai
+python-dotenv
+requests
+
+# 로컬 텍스트 (Ollama)
 ollama
 
-# 이미지(로컬 Stable Diffusion)
+# 로컬 이미지 / 음악
 diffusers
 transformers
 accelerate
@@ -9,5 +14,5 @@ accelerate
 # 웹
 streamlit
 
-# ⚠️ torch(PyTorch)는 GPU(CUDA)용으로 따로 설치해야 합니다. README 참고:
+# ⚠️ PyTorch(torch)는 GPU(CUDA)용으로 따로 설치하세요 (README 참고):
 #   pip install torch --index-url https://download.pytorch.org/whl/cu124
