@@ -1,0 +1,13 @@
+# 텍스트(로컬 LLM)
+ollama
+
+# 이미지(로컬 Stable Diffusion)
+diffusers
+transformers
+accelerate
+
+# 웹
+streamlit
+
+# ⚠️ torch(PyTorch)는 GPU(CUDA)용으로 따로 설치해야 합니다. README 참고:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
