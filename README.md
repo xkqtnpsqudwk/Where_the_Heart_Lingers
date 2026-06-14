@@ -72,6 +72,7 @@ python test_music.py   # 로컬 음악(MusicGen)        ※ 최초 ~2GB 다운�
 
 ## 비용 참고 (OpenAI 사용 시)
 - gpt-4o-mini: 1회 호출 원 단위 / dall-e-3: 1장 약 $0.04 (≈55원)
+- EvoLink-suno-ai-api: 생성 1곡당 $0.118 (≈180원)
 
 ## 주의
 - `.env`(API 키)는 공유/업로드 금지. (`.gitignore`에 포함)
