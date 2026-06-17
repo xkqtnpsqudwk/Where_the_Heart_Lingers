@@ -10,7 +10,7 @@
 |------|------------------|------------------|
 | 감정 분석·문장 | OpenAI `gpt-4o-mini` | 로컬 Ollama `exaone3.5:2.4b` |
 | 이미지 생성 | OpenAI `dall-e-3` | 로컬 `sdxl-turbo` (diffusers) |
-| 배경음 | Suno (EvoLink) · instrumental 3~4분 | 로컬 `MusicGen` · ~20초 루프 |
+| 배경음 | Suno (EvoLink) · instrumental 3~4분 | 로컬 `ACE-Step 1.5` · 3~4분 (별도 API 서버) |
 
 > 사이드바에 현재 어떤 엔진이 쓰이는지 표시됩니다.
 
@@ -59,9 +59,22 @@ python test_music.py   # 로컬 음악(MusicGen)        ※ 최초 ~2GB 다운�
   - `.env` 에 `SUNO_API_KEY` 만 넣으면 됨 (base URL은 EvoLink로 기본 설정). 키 발급: https://evolink.ai/suno
   - 모델은 `SUNO_MODEL`(기본 `suno-v4.5-beta`)에서 변경 — 대안: `suno-v5-beta`(고품질), `suno-v4-beta`(최대 4분).
   - 생성된 `audio_url` 은 72시간 후 만료되므로 즉시 mp3로 내려받아 저장합니다.
-- **폴백(키 없으면):** 로컬 MusicGen. 네이티브 길이가 ~30초 한계라 **~20초 클립을 만들어
-  플레이어에서 무한 루프**(`st.audio(loop=True)`)로 배경음처럼 재생합니다.
+- **폴백(키 없으면):** 로컬 **ACE-Step 1.5** API 서버. 보컬 없는 풀 곡(약 3~4분)을 생성합니다.
+  - 의존성 격리를 위해 **별도 환경**에서 자체 API 서버로 실행하고, 앱은 HTTP로만 호출합니다.
+  - 구현: [ai/music_ai.py](ai/music_ai.py) — `POST /release_task` → `POST /query_result` 폴링 → 오디오 다운로드. 주소는 `.env`의 `ACESTEP_API_BASE`(기본 `http://localhost:8001`).
 - 결과 화면은 자동재생+루프, 갤러리는 루프 재생됩니다.
+
+### ACE-Step 1.5 서버 실행 (로컬 음악용, 별도 환경)
+프로젝트 밖에 한 번만 설치 (uv 사용):
+```powershell
+git clone --depth 1 https://github.com/ace-step/ACE-Step-1.5.git D:\EPITECH\ACE-Step-1.5
+uv --directory D:\EPITECH\ACE-Step-1.5 sync
+```
+음악을 쓸 땐 서버를 켜둡니다 (8GB에선 LM 자동 비활성 = DiT 단독, 첫 실행 시 `acestep-v15-turbo` 모델 자동 다운로드):
+```powershell
+uv --directory D:\EPITECH\ACE-Step-1.5 run acestep-api --port 8001
+```
+> 서버가 꺼져 있으면 **음악 생성만 건너뛰고**(앱은 정상 동작) 경고가 뜹니다. Suno 키가 있으면 서버 없이 Suno가 쓰입니다.
 
 ## ⚙️ 하드웨어 메모 (RTX 4060 Ti 8GB 기준)
 - 키가 있으면 클라우드(OpenAI/Suno)를 쓰므로 GPU 부담이 거의 없습니다.

@@ -22,11 +22,6 @@ def get_pipeline():
     return image_ai.load_local_pipeline()
 
 
-@st.cache_resource(show_spinner="음악 모델 로딩 중... (최초 1회)")
-def get_musicgen():
-    return music_ai.load_musicgen()
-
-
 def apply_background(color="#0e1117"):
     st.markdown(
         f"""
@@ -51,7 +46,7 @@ def make_music(emotion):
     prompt = music_ai.build_music_prompt(emotion)
     if config.has_suno():
         return music_ai.generate_music_suno(prompt)
-    return music_ai.generate_music_local(get_musicgen(), prompt)
+    return music_ai.generate_music_local(prompt)  # ACE-Step API 서버 호출
 
 
 # ───────────────────────── 사이드바 ─────────────────────────
@@ -60,7 +55,7 @@ with st.sidebar:
     st.markdown("---")
     st.caption("⚙️ 엔진 상태")
     st.caption(f"🧠 텍스트 · 🎨 이미지 : {'OpenAI' if config.has_openai() else '로컬 (EXAONE·SDXL)'}")
-    st.caption(f"🎵 배경음 : {'Suno' if config.has_suno() else '로컬 (MusicGen)'}")
+    st.caption(f"🎵 배경음 : {'Suno' if config.has_suno() else '로컬 (ACE-Step 1.5)'}")
 
 # ───────────────────────── 감정 입력 ─────────────────────────
 if page == "감정 입력":

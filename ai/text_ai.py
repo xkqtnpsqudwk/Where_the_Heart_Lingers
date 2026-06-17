@@ -88,12 +88,13 @@ def _has_korean(text):
     return any("가" <= ch <= "힣" for ch in text)
 
 
-def _chat_json(messages, model, temperature):
+def _chat_json(messages, model, temperature, keep_alive=None):
     import ollama
-    resp = ollama.chat(
-        model=model, messages=messages, format="json",
-        options={"temperature": temperature},
-    )
+    kwargs = {"model": model, "messages": messages, "format": "json",
+              "options": {"temperature": temperature}}
+    if keep_alive is not None:
+        kwargs["keep_alive"] = keep_alive  # 0이면 응답 후 VRAM 즉시 반납
+    resp = ollama.chat(**kwargs)
     content = resp["message"]["content"]
     start, end = content.find("{"), content.rfind("}")
     return json.loads(content[start:end + 1])
@@ -107,7 +108,8 @@ def _to_english_prompt(description, emotion, model):
         f"장면: {description}"
     )
     try:
-        data = _chat_json([{"role": "user", "content": user}], model, 0.5)
+        # 마지막 텍스트 호출 → 끝나면 EXAONE를 VRAM에서 내려 이미지/음악(ACE-Step)에 자리 확보
+        data = _chat_json([{"role": "user", "content": user}], model, 0.5, keep_alive=0)
         prompt = (data.get("image_prompt") or "").strip()
         if prompt and not _has_korean(prompt):
             return prompt
